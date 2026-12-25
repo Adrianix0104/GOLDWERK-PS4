@@ -1,7 +1,7 @@
 # GOLDWERK Browser PS4 – v0.1.0 (Entwicklungsstand)
 
 Native PS4-Homebrew auf Basis des frei verfügbaren OrbisWeb v1.10 (WPE WebKit). Kein Android-APK, keine Windows-Emulation.
-Dieses ZIP ist ein **Quellcode- und Build-Starter**, **keine installierbare PKG**. Es lädt den Originalquellbaum erst auf deinem Linux-Rechner herunter, prüft dessen Git-Tree-ID, passt ihn lokal an und bereitet die Build-Schritte vor.
+Dieses ZIP ist ein **Quellcode- und Build-Starter**, **keine installierbare PKG**. Es lädt den Originalquellbaum erst auf deinem Linux-Rechner herunter, prüft dessen Git-Commit-ID, passt ihn lokal an und bereitet die Build-Schritte vor.
 
 ## Neuerungen im Patch
 - Paketname GOLDWERK Browser, eigenständige Title-ID GLDW00001; Paketversion 00.10, erwarteter Dateiname GOLDWERK-PS4-v00.10.pkg.
@@ -70,6 +70,6 @@ Prüfplan:
 
 ## Herkunft / Lizenz
 OrbisWeb von iHaiDeeZ: https://github.com/iHaiDeeZ/OrbisWeb/tree/v1.10
-Git-Tree des Versionsstands: fe99bc0cc7aa9cd86466762413559357101c5888
+Git-Commit des Versionsstands: fe99bc0cc7aa9cd86466762413559357101c5888
 ps4-kit: https://github.com/iHaiDeeZ/ps4-kit ; geforderter Commit a4f7bfb54a08f6a217cc7129800b60078052e3ad.
 OrbisWeb ist GPL-2.0-or-later, siehe beigefügtes LICENSE-OrbisWeb und Upstream-Credits. Diese GOLDWERK-Quellcodeänderungen werden unter denselben Bedingungen angeboten. Einzelne Engineteile besitzen eigene Lizenzen. Bei Weitergabe einer kompilierten Version zugehörigen vollständigen Quellcode, eigene Änderungen, Buildanweisungen und relevante Lizenzen entsprechend den jeweiligen Lizenzen bereitstellen. GOLDWERK ist inoffizieller Homebrew und steht in keiner Verbindung zu Sony, Microsoft oder YouTube.
