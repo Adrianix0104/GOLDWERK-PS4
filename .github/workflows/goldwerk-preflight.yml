@@ -1,0 +1,104 @@
+name: GOLDWERK - PS4 Toolchain Test
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/goldwerk-preflight.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: goldwerk-preflight
+  cancel-in-progress: true
+
+jobs:
+  preflight:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Runner and basic source tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          uname -sm
+          free -h
+          df -h
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends git python3-pil cmake ninja-build meson pkg-config bison flex gperf nasm xz-utils ca-certificates curl gnupg zstd
+
+      - name: Prepare exact OrbisWeb sources and ps4-kit
+        shell: bash
+        run: |
+          set -euo pipefail
+          export PATH="/usr/bin:$PATH"
+          bash build.sh prepare
+          bash build.sh kit-source
+          echo "### Quellen und ps4-kit vorbereitet" >> "$GITHUB_STEP_SUMMARY"
+          echo "GOLDWERK-Patches angewendet; noch keine PKG erstellt." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Install LLVM 21
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! apt-cache policy clang-21 | grep -Eq 'Candidate: [0-9]'; then
+            . /etc/os-release
+            sudo install -d -m 0755 /etc/apt/keyrings
+            curl -fsSL https://apt.llvm.org/llvm-snapshot.gpg.key | sudo gpg --dearmor --yes -o /etc/apt/keyrings/goldwerk-llvm.gpg
+            echo "deb [signed-by=/etc/apt/keyrings/goldwerk-llvm.gpg] https://apt.llvm.org/$VERSION_CODENAME/ llvm-toolchain-$VERSION_CODENAME-21 main" | sudo tee /etc/apt/sources.list.d/goldwerk-llvm.list >/dev/null
+            sudo apt-get update -qq
+          fi
+          sudo apt-get install -y --no-install-recommends clang-21 lld-21 llvm-21
+          clang-21 --version
+
+      - name: Fetch OpenOrbis and test sysroot
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash ci/fetch-openorbis.sh
+          SDK="$RUNNER_TEMP/SMW-PS4-SDK-1.tar.xz"
+          curl --retry 3 -fL 'https://github.com/iHaiDeeZ/SMW/releases/download/sdk-1/SMW-PS4-SDK-1.tar.xz' -o "$SDK"
+          echo "15e7927cb01fa877c04ef59beca33907cb7fe3d39b035e3e296661c3a0f2e026  $SDK" | sha256sum -c
+          mkdir -p "$RUNNER_TEMP/goldwerk-sdk" "$HOME/ps4kit-build"
+          tar -xJf "$SDK" -C "$RUNNER_TEMP/goldwerk-sdk"
+          test -f "$RUNNER_TEMP/goldwerk-sdk/smw-ps4-sdk/sysroot/lib/libc++.a"
+          test ! -e "$HOME/ps4kit-build/sysroot"
+          mv "$RUNNER_TEMP/goldwerk-sdk/smw-ps4-sdk/sysroot" "$HOME/ps4kit-build/sysroot"
+          rm -rf "$RUNNER_TEMP/goldwerk-sdk" "$SDK"
+          bash "$HOME/ps4-kit/toolchain/prepare-sysroot.sh"
+          df -h
+
+      - name: Compile a tiny PS4 cross-toolchain smoke test
+        shell: bash
+        run: |
+          set -euo pipefail
+          source "$HOME/ps4-kit/toolchain/env.sh"
+          test -x "$OPENORBIS/bin/create-fself"
+          test -f "$PS4_SYSROOT/lib/libc++.a"
+          cat > "$RUNNER_TEMP/goldwerk-probe.cpp" <<'CPP'
+          #include <string>
+          extern "C" int goldwerk_probe() {
+            std::string label = "GOLDWERK";
+            return static_cast<int>(label.size());
+          }
+          CPP
+          clang++-21 $PS4_BASE_FLAGS $PS4_CXX_FLAGS -nostdlibinc -std=c++20 -c "$RUNNER_TEMP/goldwerk-probe.cpp" -o "$RUNNER_TEMP/goldwerk-probe.o"
+          llvm-readelf-21 -h "$RUNNER_TEMP/goldwerk-probe.o"
+          echo "### PS4-C++ Cross-Compiler Smoke-Test bestanden" >> "$GITHUB_STEP_SUMMARY"
+          echo "Nur Objektdatei, kein Link-, PKG- oder Hardwaretest." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Assess full build prerequisites and storage
+        shell: bash
+        run: |
+          set -euo pipefail
+          export PATH="/usr/bin:$PATH"
+          bash build.sh doctor
+          echo "### Nächster Schritt: WebKit-Vollbuild" >> "$GITHUB_STEP_SUMMARY"
+          echo "Dieser Job erstellt keine Browser-PKG. Speicherplatz und verbleibende WebKit-Abhängigkeiten müssen separat geklärt werden." >> "$GITHUB_STEP_SUMMARY"
+          df -h
