@@ -6,6 +6,10 @@ on:
     branches: [main]
     paths:
       - '.github/workflows/goldwerk-preflight.yml'
+      - 'build.sh'
+      - 'patch-browser.py'
+      - 'make-art.py'
+      - 'ci/**'
 
 permissions:
   contents: read
