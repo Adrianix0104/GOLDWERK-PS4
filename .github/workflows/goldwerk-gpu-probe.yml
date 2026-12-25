@@ -35,8 +35,9 @@ jobs:
           git -C mesa commit -qm "Mesa 26.0.8"
           git -C mesa am -q "$PWD"/kit/gpu/mesa-patches/*.patch
           curl --proto '=https' --proto-redir '=https' --retry 3 -fLsS https://raw.githubusercontent.com/iHaiDeeZ/OpenCE-PS4/dcf1b836085829999a004afef86bb3c45d361642/patches/mesa-opence.patch -o zink-candidate.patch
-          test "$(git hash-object zink-candidate.patch)" = a12840abbc262f8a99c314147a7afecd5c8e3a10c7
-          test "$(git hash-object browser/patches/mesa/wisp-egl-uncommitted.patch)" = 423783daea0c3c149922ba9493174b8ec76bd4
+          git hash-object zink-candidate.patch browser/patches/mesa/wisp-egl-uncommitted.patch
+          test "$(git hash-object zink-candidate.patch)" = a12840abbc262f8a99c314147a7afecd5c8e3a10
+          test "$(git hash-object browser/patches/mesa/wisp-egl-uncommitted.patch)" = c7423783daea0c3c149922ba9493174b8ec76bd4
       - name: Check candidate generic Zink changes and browser EGL patch
         shell: bash
         run: |
