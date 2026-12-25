@@ -1,0 +1,201 @@
+name: GOLDWERK - 3 Browser PKG (CPU-Test)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/goldwerk-pkg.yml'
+      - 'engine/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: goldwerk-pkg
+  cancel-in-progress: true
+
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Runner and basic source tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          uname -sm
+          free -h
+          df -h
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends git python3-pil cmake ninja-build meson pkg-config bison flex gperf nasm xz-utils ca-certificates curl gnupg zstd
+
+      - name: Prepare exact OrbisWeb sources and ps4-kit
+        shell: bash
+        run: |
+          set -euo pipefail
+          export PATH="/usr/bin:$PATH"
+          bash build.sh prepare
+          bash build.sh kit-source
+          echo "### Quellen und ps4-kit vorbereitet" >> "$GITHUB_STEP_SUMMARY"
+          echo "GOLDWERK-Patches angewendet; noch keine PKG erstellt." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Install LLVM 21
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! apt-cache policy clang-21 | grep -Eq 'Candidate: [0-9]'; then
+            . /etc/os-release
+            sudo install -d -m 0755 /etc/apt/keyrings
+            curl -fsSL https://apt.llvm.org/llvm-snapshot.gpg.key | sudo gpg --dearmor --yes -o /etc/apt/keyrings/goldwerk-llvm.gpg
+            echo "deb [signed-by=/etc/apt/keyrings/goldwerk-llvm.gpg] https://apt.llvm.org/$VERSION_CODENAME/ llvm-toolchain-$VERSION_CODENAME-21 main" | sudo tee /etc/apt/sources.list.d/goldwerk-llvm.list >/dev/null
+            sudo apt-get update -qq
+          fi
+          sudo apt-get install -y --no-install-recommends clang-21 lld-21 llvm-21
+          clang-21 --version
+
+      - name: Fetch OpenOrbis and test sysroot
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash ci/fetch-openorbis.sh
+          SDK="$RUNNER_TEMP/SMW-PS4-SDK-1.tar.xz"
+          curl --retry 3 -fL 'https://github.com/iHaiDeeZ/SMW/releases/download/sdk-1/SMW-PS4-SDK-1.tar.xz' -o "$SDK"
+          echo "15e7927cb01fa877c04ef59beca33907cb7fe3d39b035e3e296661c3a0f2e026  $SDK" | sha256sum -c
+          mkdir -p "$RUNNER_TEMP/goldwerk-sdk" "$HOME/ps4kit-build"
+          tar -xJf "$SDK" -C "$RUNNER_TEMP/goldwerk-sdk"
+          test -f "$RUNNER_TEMP/goldwerk-sdk/smw-ps4-sdk/sysroot/lib/libc++.a"
+          test ! -e "$HOME/ps4kit-build/sysroot"
+          mv "$RUNNER_TEMP/goldwerk-sdk/smw-ps4-sdk/sysroot" "$HOME/ps4kit-build/sysroot"
+          rm -rf "$RUNNER_TEMP/goldwerk-sdk" "$SDK"
+          bash "$HOME/ps4-kit/toolchain/prepare-sysroot.sh"
+          df -h
+
+      - name: Compile a tiny PS4 cross-toolchain smoke test
+        shell: bash
+        run: |
+          set -euo pipefail
+          source "$HOME/ps4-kit/toolchain/env.sh"
+          test -x "$OPENORBIS/bin/create-fself"
+          test -f "$PS4_SYSROOT/lib/libc++.a"
+          cat > "$RUNNER_TEMP/goldwerk-probe.cpp" <<'CPP'
+          #include <string>
+          extern "C" int goldwerk_probe() {
+            std::string label = "GOLDWERK";
+            return static_cast<int>(label.size());
+          }
+          CPP
+          clang++-21 $PS4_CXX_FLAGS $PS4_BASE_FLAGS -nostdlibinc -v -std=c++20 -c "$RUNNER_TEMP/goldwerk-probe.cpp" -o "$RUNNER_TEMP/goldwerk-probe.o"
+          llvm-readelf-21 -h "$RUNNER_TEMP/goldwerk-probe.o"
+          echo "### PS4-C++ Cross-Compiler Smoke-Test bestanden" >> "$GITHUB_STEP_SUMMARY"
+          echo "Nur Objektdatei, kein Link-, PKG- oder Hardwaretest." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Assess full build prerequisites and storage
+        shell: bash
+        run: |
+          set -euo pipefail
+          export PATH="/usr/bin:$PATH"
+          bash build.sh doctor
+          echo "### PS4 Compiler bereit" >> "$GITHUB_STEP_SUMMARY"
+          df -h
+
+      - name: Additional WebKit dependency build tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y --no-install-recommends build-essential autoconf automake libtool gettext autopoint texinfo python3-venv python3-jinja2 python3-packaging python3-yaml libglib2.0-dev-bin libxml2-utils unifdef ruby ruby-dev perl gawk patch unzip bzip2 xz-utils glslang-tools
+
+
+      - name: Restore the successful PS4 dependency build
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/wisp-build/sysroot
+            ~/wisp-build/media
+            ~/wisp-build/build/deps/*.done
+            ~/wisp-build/build/media/*.done
+            ~/wisp-build/fonts
+          key: goldwerk-dependencies-v1-1.10-llvm21-b29abc91dac0d095817a74d8793b6459cab311f0d7d05022c08de3a4d8084f00
+          fail-on-cache-miss: true
+
+      - name: Restore already compiled CPU WebKit engine (if available)
+        id: engine-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/wisp-build/build/webkit-wasm
+            ~/wisp-build/build/webkit-jit
+            ~/wisp-build/build/.goldwerk-cpu-engine-v1
+          key: goldwerk-cpu-engine-v1-2.54.2-llvm21-${{ hashFiles('engine/build-engine.sh') }}
+
+      - name: Compile WPE WebKit for PS4
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash engine/build-engine.sh
+
+      - name: Check WebKit cache size
+        id: cache-size
+        shell: bash
+        run: |
+          set -euo pipefail
+          kb=$(du -sk "$HOME/wisp-build/build/webkit-wasm" "$HOME/wisp-build/build/webkit-jit" | awk '{sum+=$1} END {print sum}')
+          if (( kb < 7340032 )); then echo 'save=true' >> "$GITHUB_OUTPUT"; else echo 'save=false' >> "$GITHUB_OUTPUT"; fi
+
+      - name: Save reusable compiled WebKit
+        if: steps.engine-cache.outputs.cache-hit != 'true' && steps.cache-size.outputs.save == 'true'
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/wisp-build/build/webkit-wasm
+            ~/wisp-build/build/webkit-jit
+            ~/wisp-build/build/.goldwerk-cpu-engine-v1
+          key: goldwerk-cpu-engine-v1-2.54.2-llvm21-${{ hashFiles('engine/build-engine.sh') }}
+
+      - name: Link app and create GOLDWERK PS4 PKG
+        shell: bash
+        run: |
+          set -euo pipefail
+          export WISP="$HOME/goldwerk-ps4/OrbisWeb"
+          export WB="$HOME/wisp-build" WISP_SYSROOT="$HOME/wisp-build/sysroot"
+          export WISP_JOBS=4 WISP_WITH_UNRAR=0 WISP_VERSION=00.10
+          bash "$WISP/app/build.sh"
+          pkg="$WISP/out/GOLDWERK-PS4-v00.10.pkg"
+          python3 - "$pkg" <<'PY'
+          import os, sys
+          p=sys.argv[1]
+          with open(p,"rb") as f:
+              if f.read(4) != b"\x7fCNT" or os.path.getsize(p)<1024:
+                  raise SystemExit("Invalid PS4 PKG header")
+          print("PS4 PKG header validated:", os.path.getsize(p), "bytes")
+          PY
+          mkdir -p "$GITHUB_WORKSPACE/dist"
+          cp "$pkg" "$GITHUB_WORKSPACE/dist/"
+          cp engine/TEST-FIRST.md "$GITHUB_WORKSPACE/dist/"
+          git -C "$WISP" diff --binary > "$GITHUB_WORKSPACE/dist/GOLDWERK-0.1.0-source-changes.patch"
+          cd "$GITHUB_WORKSPACE/dist"
+          sha256sum GOLDWERK-PS4-v00.10.pkg > SHA256SUMS.txt
+          echo "### PKG erstellt (CPU-Testversion, Hardwaretest offen)" >> "$GITHUB_STEP_SUMMARY"
+          cat SHA256SUMS.txt >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload GOLDWERK PKG for device testing
+        uses: actions/upload-artifact@v4
+        with:
+          name: GOLDWERK-PS4-v0.1.0-CPU-Test
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Keep build diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: goldwerk-pkg-build-logs
+          path: ~/wisp-build/logs/
+          if-no-files-found: ignore
+          retention-days: 3
