@@ -1,0 +1,58 @@
+name: GOLDWERK - GPU source compatibility probe
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/goldwerk-gpu-probe.yml'
+permissions:
+  contents: read
+jobs:
+  mesa-compatibility:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Fetch pinned open-source graphics driver sources
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/gpu-probe"
+          cd "$RUNNER_TEMP/gpu-probe"
+          git clone --depth 1 --branch v1.10 https://github.com/iHaiDeeZ/OrbisWeb.git browser
+          test "$(git -C browser rev-parse HEAD)" = fe99bc0cc7aa9cd86466762413559357101c5888
+          git clone https://github.com/iHaiDeeZ/ps4-kit.git kit
+          git -C kit checkout --detach a4f7bfb54a08f6a217cc7129800b60078052e3ad
+          git -C kit apply --check "$PWD/browser/patches/ps4-kit/ps4-kit-wisp.patch"
+          git -C kit apply "$PWD/browser/patches/ps4-kit/ps4-kit-wisp.patch"
+          curl --proto '=https' --proto-redir '=https' --retry 3 -fLsS https://archive.mesa3d.org/mesa-26.0.8.tar.xz -o mesa.tar.xz || curl --proto '=https' --proto-redir '=https' --retry 3 -fLsS https://archive.mesa3d.org/older-versions/26.x/mesa-26.0.8.tar.xz -o mesa.tar.xz
+          echo "caf1c0061a68e88dfa74967a7e780c0e85d65b6c4e334cd69095a5dc54ad78bc  mesa.tar.xz" | sha256sum -c
+          mkdir mesa
+          tar -xJf mesa.tar.xz -C mesa --strip-components=1
+          git -C mesa init -q -b ps4-kit
+          git -C mesa config user.name "GOLDWERK GPU probe"
+          git -C mesa config user.email "goldwerk-ci@example.invalid"
+          git -C mesa add -f .
+          git -C mesa commit -qm "Mesa 26.0.8"
+          git -C mesa am -q "$PWD"/kit/gpu/mesa-patches/*.patch
+          curl --proto '=https' --proto-redir '=https' --retry 3 -fLsS https://raw.githubusercontent.com/iHaiDeeZ/OpenCE-PS4/dcf1b836085829999a004afef86bb3c45d361642/patches/mesa-opence.patch -o zink-candidate.patch
+          test "$(git hash-object zink-candidate.patch)" = a12840abbc262f8a99c314147a7afecd5c8e3a10c7
+          test "$(git hash-object browser/patches/mesa/wisp-egl-uncommitted.patch)" = 423783daea0c3c149922ba9493174b8ec76bd4
+      - name: Check candidate generic Zink changes and browser EGL patch
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/gpu-probe"
+          # Only general-purpose Mesa driver changes. Do not import a game's frontend or assets.
+          git -C mesa am --exclude='src/gallium/frontends/ps4/*' --exclude=meson.options --exclude=src/gallium/meson.build "$PWD/zink-candidate.patch" || {
+            git -C mesa am --show-current-patch=diff > candidate-failed.patch || true
+            echo "### Candidate generic Zink patch needs adaptation" >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          }
+          git -C mesa apply --check "$PWD/browser/patches/mesa/wisp-egl-uncommitted.patch" || {
+            echo "### Browser EGL patch does not apply on the candidate base" >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          }
+          git -C mesa apply "$PWD/browser/patches/mesa/wisp-egl-uncommitted.patch"
+          git -C mesa diff --check
+          echo "### GPU source patches apply (not yet a compile or device test)" >> "$GITHUB_STEP_SUMMARY"
+          echo "This does not implement PS4 hardware video decoding or prove GPU runtime compatibility." >> "$GITHUB_STEP_SUMMARY"
