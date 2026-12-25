@@ -92,7 +92,7 @@ jobs:
             return static_cast<int>(label.size());
           }
           CPP
-          clang++-21 $PS4_BASE_FLAGS $PS4_CXX_FLAGS -nostdlibinc -std=c++20 -c "$RUNNER_TEMP/goldwerk-probe.cpp" -o "$RUNNER_TEMP/goldwerk-probe.o"
+          clang++-21 $PS4_CXX_FLAGS $PS4_BASE_FLAGS -nostdlibinc -v -std=c++20 -c "$RUNNER_TEMP/goldwerk-probe.cpp" -o "$RUNNER_TEMP/goldwerk-probe.o"
           llvm-readelf-21 -h "$RUNNER_TEMP/goldwerk-probe.o"
           echo "### PS4-C++ Cross-Compiler Smoke-Test bestanden" >> "$GITHUB_STEP_SUMMARY"
           echo "Nur Objektdatei, kein Link-, PKG- oder Hardwaretest." >> "$GITHUB_STEP_SUMMARY"
