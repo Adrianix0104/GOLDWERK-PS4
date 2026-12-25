@@ -1,4 +1,4 @@
-name: GOLDWERK - 3 Browser PKG (CPU-Test)
+name: GOLDWERK - 3 Browser PKG (CPU-Media-Test)
 
 on:
   workflow_dispatch:
@@ -7,6 +7,7 @@ on:
     paths:
       - '.github/workflows/goldwerk-pkg.yml'
       - 'engine/**'
+      - 'performance/**'
 
 permissions:
   contents: read
@@ -41,6 +42,10 @@ jobs:
           export PATH="/usr/bin:$PATH"
           bash build.sh prepare
           bash build.sh kit-source
+          python3 performance/patch-media.py "$HOME/goldwerk-ps4/OrbisWeb"
+          node performance/test-media.cjs "$HOME/goldwerk-ps4/OrbisWeb"
+          git -C "$HOME/goldwerk-ps4/OrbisWeb" diff --check
+          echo "### GOLDWERK 0.2 Media-Logiktests bestanden" >> "$GITHUB_STEP_SUMMARY"
           echo "### Quellen und ps4-kit vorbereitet" >> "$GITHUB_STEP_SUMMARY"
           echo "GOLDWERK-Patches angewendet; noch keine PKG erstellt." >> "$GITHUB_STEP_SUMMARY"
 
@@ -163,9 +168,9 @@ jobs:
           set -euo pipefail
           export WISP="$HOME/goldwerk-ps4/OrbisWeb"
           export WB="$HOME/wisp-build" WISP_SYSROOT="$HOME/wisp-build/sysroot"
-          export WISP_JOBS=4 WISP_WITH_UNRAR=0 WISP_VERSION=00.10
+          export WISP_JOBS=4 WISP_WITH_UNRAR=0 WISP_VERSION=00.20
           bash "$WISP/app/build.sh"
-          pkg="$WISP/out/GOLDWERK-PS4-v00.10.pkg"
+          pkg="$WISP/out/GOLDWERK-PS4-v00.20.pkg"
           python3 - "$pkg" <<'PY'
           import os, sys
           p=sys.argv[1]
@@ -176,17 +181,17 @@ jobs:
           PY
           mkdir -p "$GITHUB_WORKSPACE/dist"
           cp "$pkg" "$GITHUB_WORKSPACE/dist/"
-          cp engine/TEST-FIRST.md "$GITHUB_WORKSPACE/dist/"
-          git -C "$WISP" diff --binary > "$GITHUB_WORKSPACE/dist/GOLDWERK-0.1.0-source-changes.patch"
+          cp performance/TEST-MEDIA.md "$GITHUB_WORKSPACE/dist/"
+          git -C "$WISP" diff --binary > "$GITHUB_WORKSPACE/dist/GOLDWERK-0.2.0-source-changes.patch"
           cd "$GITHUB_WORKSPACE/dist"
-          sha256sum GOLDWERK-PS4-v00.10.pkg > SHA256SUMS.txt
-          echo "### PKG erstellt (CPU-Testversion, Hardwaretest offen)" >> "$GITHUB_STEP_SUMMARY"
+          sha256sum GOLDWERK-PS4-v00.20.pkg > SHA256SUMS.txt
+          echo "### PKG erstellt (0.2 CPU-Media-Test, Hardwaretest offen)" >> "$GITHUB_STEP_SUMMARY"
           cat SHA256SUMS.txt >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload GOLDWERK PKG for device testing
         uses: actions/upload-artifact@v4
         with:
-          name: GOLDWERK-PS4-v0.1.0-CPU-Test
+          name: GOLDWERK-PS4-v0.2.0-CPU-Media-Test
           path: dist/
           if-no-files-found: error
           retention-days: 7
