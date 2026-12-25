@@ -44,7 +44,13 @@ jobs:
           set -euo pipefail
           cd "$RUNNER_TEMP/gpu-probe"
           # Only general-purpose Mesa driver changes. Do not import a game's frontend or assets.
-          git -C mesa am --exclude='src/gallium/frontends/ps4/*' --exclude=meson.options --exclude=src/gallium/meson.build "$PWD/zink-candidate.patch" || {
+          # The third mail patch is for a game's single-process shader cache;
+          # it does not apply to the pinned kit and is not appropriate for a browser.
+          # Test only general Zink changes in patches 1, 2 and 4.
+          mkdir parts
+          git mailsplit --mboxrd -o"$PWD/parts" "$PWD/zink-candidate.patch"
+          test -f parts/0004
+          git -C mesa am --exclude='src/gallium/frontends/ps4/*' --exclude=meson.options --exclude=src/gallium/meson.build "$PWD/parts/0001" "$PWD/parts/0002" "$PWD/parts/0004" || {
             git -C mesa am --show-current-patch=diff > candidate-failed.patch || true
             echo "### Candidate generic Zink patch needs adaptation" >> "$GITHUB_STEP_SUMMARY"
             exit 1
