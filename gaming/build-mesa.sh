@@ -80,6 +80,24 @@ export PATH="$PSB/mesa-venv/bin:$PSB/host-tools/bin:$PATH"
 # Build the upstream browser's full static EGL/GLES + Zink/RADV archives. The
 # upstream build uses exactly this cross file.
 bash "$WISP/scripts/setup-tree.sh"
+# The optional PS4-GL frontend was deliberately excluded along with its
+# meson.options declaration. Drop only the now-unknown "-Dps4-gl=false"
+# argument from the pinned browser builder; keep Zink, EGL and RADV enabled.
+python3 - "$mesa/meson.options" "$WISP/scripts/build-mesa.sh" <<'PY'
+from pathlib import Path
+import re, sys
+options = Path(sys.argv[1]).read_text()
+builder = Path(sys.argv[2])
+text = builder.read_text()
+flag = "-Dps4-gl=false "
+assert text.count(flag) == 1, "unexpected upstream Mesa configure invocation"
+if not re.search(r"option\s*\(\s*['\"]ps4-gl['\"]", options):
+    text = text.replace(flag, "", 1)
+    builder.write_text(text)
+    print("GOLDWERK: removed unavailable optional PS4-GL frontend option; EGL/Zink/RADV retained")
+else:
+    print("GOLDWERK: PS4-GL frontend option exists and remains disabled")
+PY
 bash "$WISP/scripts/build-mesa.sh" 2>&1 | tee "$WB/logs/gaming-mesa-build.log"
 # Validate all archives specifically needed for the browser's GPU link.
 python3 - "$WISP/app/CMakeLists.txt" "$WB/build/mesa" <<'PY'
