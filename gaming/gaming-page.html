@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>GOLDWERK Gaming</title>
+<style>
+:root { color-scheme: dark; }
+body{margin:0;background:#100e0c;color:#f7f0e2;font:22px/1.5 Roboto,"Liberation Sans",sans-serif}
+main{max-width:1180px;margin:auto;padding:36px 36px 64px}
+h1{font-size:52px;color:#e8bd68;margin:0} h2{font-size:25px;margin:0 0 12px;color:#e8bd68}
+section{margin-top:24px;padding:24px;background:#24201a;border:1px solid #665235;border-radius:16px}
+nav{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+a,button{display:block;color:#f7f0e2;background:#3b3020;border:2px solid #665235;padding:14px 18px;border-radius:12px;text-align:center;text-decoration:none;font:inherit}
+a:focus,a:hover,button:focus,button:hover{outline:3px solid #e8bd68}
+p{margin:8px 0 16px}.note{color:#c5b9a5;font-size:19px}
+#results{margin:16px 0 0;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.55}
+@media(max-width:650px){nav{grid-template-columns:1fr}}
+</style></head>
+<body><main>
+<h1>GOLDWERK Gaming</h1>
+<p class="note">PS4 · v0.3.0 GPU-Test · WPE WebKit, nicht Chromium</p>
+<section><h2>Browser-Spiele und Cloud-Gaming</h2>
+<nav><a href="https://www.warbrokers.io/">War Brokers</a><a href="https://www.xbox.com/play">Xbox Cloud Gaming</a><a href="https://play.geforcenow.com/">GeForce NOW</a></nav>
+<p class="note">Xbox: Im Options-Menü lässt sich der Werbeblocker an/aus schalten. Xbox-Werbung ist standardmäßig erlaubt (Einstellungen &gt; Datenschutz). Das lässt den echten Werbeplayer laden, sofern die Engine ihn unterstützt. Cloud-Streams sind noch nicht unterstützt (WebRTC fehlt).</p>
+<p class="note">Five und weitere Spiele kannst du über die Adressleiste aufrufen; Kompatibilität wird erst auf der Konsole geprüft.</p></section>
+<section><h2>Grafik und Steuerung testen</h2>
+<p>Starte den kleinen Grafiktest erst nach der Wahl von CPU + GPU oder GPU in den Einstellungen. Er prüft echte WebGL-Kontexte und liest einen gezeichneten Pixel aus. Er verändert keine Browser-Merkmale.</p>
+<button type="button" id="run">WebGL 1/2 testen</button>
+<pre id="results" role="status" aria-live="polite">Noch nicht getestet.</pre>
+<p class="note">Die Rendereranzeige kann von der Engine anonymisiert sein. Ein erfolgreicher Test ist kein Nachweis für die Leistung eines ganzen Spiels.</p>
+<p class="note">Maus und Tastatur anschließen. Für Controller-Spiele gibt der Browser den Controller als Gamepad weiter; Touchpad-Taste halten, um zur Browsersteuerung zurückzukehren.</p>
+</section>
+<section><h2>Gaming-Einstellungen</h2>
+<p>Rendering: CPU (sicherer Start), CPU + GPU (empfohlen für den ersten Test) oder GPU. Browserprofil: Chrome (Windows) für Kompatibilität, Safari (Mac) als Alternative. WebGL einschalten, mobile Ansicht deaktivieren.</p>
+<nav><a href="orbisweb://settings">Einstellungen</a><a href="orbisweb://about">Browserstatus</a><a href="orbisweb://newtab">Startseite</a></nav></section>
+</main>
+<script>
+'use strict';
+function goldwerkWebGL(type) {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 16;
+  let gl;
+  try {
+    gl = canvas.getContext(type, {antialias:false, alpha:false, failIfMajorPerformanceCaveat:true});
+    if (!gl) return type + ': kein Kontext ohne große Leistungseinschränkung';
+    gl.clearColor(1, 0, 0, 1);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    const pixel = new Uint8Array(4);
+    gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+    const ok = gl.getError() === gl.NO_ERROR && pixel[0] === 255 && pixel[1] === 0 && pixel[2] === 0 && pixel[3] === 255;
+    const debug = gl.getExtension('WEBGL_debug_renderer_info');
+    const renderer = gl.getParameter(debug ? debug.UNMASKED_RENDERER_WEBGL : gl.RENDERER);
+    return type + ': ' + (ok ? 'Pixeltest bestanden' : 'Pixeltest fehlgeschlagen') + '\nRenderer: ' + String(renderer || 'nicht gemeldet');
+  } catch (error) {
+    return type + ': Fehler: ' + String(error.message || error);
+  } finally {
+    if (gl) {
+      try { const lose = gl.getExtension('WEBGL_lose_context'); if (lose) lose.loseContext(); } catch (_) {}
+    }
+  }
+}
+function goldwerkTest() {
+  const report = [
+    goldwerkWebGL('webgl'), goldwerkWebGL('webgl2'),
+    'Browserkennung: ' + navigator.userAgent,
+    'Gamepad-API: ' + (typeof navigator.getGamepads === 'function' ? 'vorhanden' : 'nicht vorhanden'),
+    'WebAssembly: ' + (typeof WebAssembly !== 'undefined' ? 'vorhanden' : 'nicht vorhanden'),
+    'WebRTC: ' + (typeof RTCPeerConnection !== 'undefined' ? 'API vorhanden (Stream ungetestet)' : 'nicht verfügbar')
+  ];
+  document.getElementById('results').textContent = report.join('\n\n');
+}
+document.getElementById('run').addEventListener('click', goldwerkTest);
+</script></body></html>
