@@ -8,7 +8,7 @@ BUILD="$(mktemp -d)"
 trap 'rm -rf "$BUILD"' EXIT
 STAGE="$BUILD/stage"
 mkdir -p "$STAGE/sce_sys" "$BUILD/pkg" "$ROOT/dist-decoder"
-export OPENORBIS="$TC"
+export OPENORBIS="$TC" OO_PS4_TOOLCHAIN="$TC"
 CC="${CC_PS4:-clang}"
 LD="${LD_PS4:-ld.lld}"
 "$CC" --target=x86_64-pc-freebsd12-elf -fPIC -funwind-tables -O2 -Wall -Wextra \
