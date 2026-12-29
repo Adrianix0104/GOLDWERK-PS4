@@ -1,0 +1,41 @@
+cmake_minimum_required(VERSION 3.20)
+project(goldwerk_gpu_worker C CXX ASM)
+set(WB $ENV{HOME}/wisp-build)
+set(PS4_MESA_BUILD ${WB}/build/mesa CACHE PATH "Pinned GOLDWERK Mesa build")
+set(PS4_MESA_SRC ${WB}/src/mesa CACHE PATH "Pinned GOLDWERK Mesa source")
+set(PS4_KIT_NETFS OFF CACHE BOOL "No network file services in standalone probe")
+include($ENV{HOME}/ps4-kit/ps4-kit.cmake)
+# Same section garbage collection rule as the browser's proven build.
+file(READ ${PS4_LINK_SCRIPT} link_script)
+string(REPLACE "KEEP(*(.data.rel.ro .data.rel.ro.*))" "*(.data.rel.ro .data.rel.ro.*)" link_script "${link_script}")
+file(WRITE ${PS4_LINK_SCRIPT} "${link_script}")
+add_executable(gw_gpu_worker main.cpp)
+target_compile_features(gw_gpu_worker PRIVATE cxx_std_17)
+target_compile_options(gw_gpu_worker PRIVATE -O2)
+target_link_options(gw_gpu_worker PRIVATE --gc-sections)
+# Use the exact archives already validated by gaming/build-mesa.sh, without WebKit.
+set(WISP_GL_LIBS src/egl/libEGL.a src/gallium/targets/dri/libgallium-26.0.8.a src/gallium/drivers/zink/libzink.a
+    src/gallium/auxiliary/libgallium.a src/gallium/auxiliary/pipe-loader/libpipe_loader_static.a
+    src/gallium/winsys/sw/null/libws_null.a src/gallium/winsys/sw/wrapper/libwsw.a src/gallium/winsys/sw/dri/libswdri.a
+    src/gallium/auxiliary/libgalliumvl.a src/mesa/libmesa.a src/mesa/libmesa_sse41.a
+    src/mesa/glapi/glapi/libglapi_bridge.a src/mesa/glapi/shared-glapi/libglapi.a src/compiler/glsl/libglsl.a
+    src/compiler/glsl/glcpp/libglcpp.a src/loader/libloader.a)
+set(WISP_RADV_LIBS src/amd/vulkan/libvulkan_radeon.a src/amd/common/libamd_common.a src/amd/compiler/libaco.a
+    src/amd/addrlib/libaddrlib.a src/compiler/spirv/libvtn.a src/compiler/nir/libnir.a src/compiler/libcompiler.a
+    src/util/libxmlconfig.a src/util/libmesa_util.a src/util/libmesa_util_simd.a src/util/libmesa_util_clflush.a
+    src/util/libmesa_util_clflushopt.a src/util/libparson.a src/util/blake3/libblake3.a src/c11/impl/libmesa_util_c11.a)
+list(TRANSFORM WISP_GL_LIBS PREPEND "${PS4_MESA_BUILD}/")
+list(TRANSFORM WISP_RADV_LIBS PREPEND "${PS4_MESA_BUILD}/")
+target_sources(gw_gpu_worker PRIVATE ${PS4_KIT_DIR}/gpu/ps4_vk_wsi.cpp)
+target_include_directories(gw_gpu_worker PRIVATE ${PS4_KIT_DIR}/gpu ${PS4_MESA_SRC}/include)
+ps4_kit_app(gw_gpu_worker)
+target_link_libraries(gw_gpu_worker PRIVATE --whole-archive ${WISP_RADV_LIBS} ${WISP_GL_LIBS} --no-whole-archive
+    ${PS4_MESA_BUILD}/src/vulkan/util/libvulkan_util.a ${PS4_MESA_BUILD}/src/vulkan/runtime/libvulkan_lite_runtime.a
+    ${PS4_SYSROOT}/lib/libz.a -lSceVideoOut -lSceSystemService)
+if(EXISTS ${WB}/sysroot/lib/libexpat.a)
+    target_link_libraries(gw_gpu_worker PRIVATE ${WB}/sysroot/lib/libexpat.a)
+elseif(EXISTS ${PS4_SYSROOT}/lib/libexpat.a)
+    target_link_libraries(gw_gpu_worker PRIVATE ${PS4_SYSROOT}/lib/libexpat.a)
+else()
+    target_link_libraries(gw_gpu_worker PRIVATE -lexpat)
+endif()
