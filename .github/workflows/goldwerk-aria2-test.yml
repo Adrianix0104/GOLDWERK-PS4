@@ -98,8 +98,9 @@ jobs:
           export WISP="$HOME/goldwerk-ps4/OrbisWeb"
           export WB="$HOME/wisp-build" WISP_SYSROOT="$HOME/wisp-build/sysroot"
           export WISP_JOBS=4
-          test "$(readlink -f "$HOME/wisp")" = "$WISP"
-          test -s "$WISP_SYSROOT/lib/libexpat.a"
+          if [[ ! -e "$HOME/wisp" && ! -L "$HOME/wisp" ]]; then ln -s "$WISP" "$HOME/wisp"; fi
+          test "$(readlink -f "$HOME/wisp")" = "$WISP" || { echo "Unexpected Wisp source link"; exit 1; }
+          test -s "$WISP_SYSROOT/lib/libexpat.a" || { echo "Missing libexpat.a in PS4 dependency cache"; ls -l "$WISP_SYSROOT/lib/" | grep -i expat || true; exit 1; }
           mkdir -p "$WB/host/bin" "$WB/logs"
           bash "$WISP/scripts/setup-tree.sh"
           bash "$WISP/scripts/build-aria2.sh"
