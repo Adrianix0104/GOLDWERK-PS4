@@ -1,0 +1,134 @@
+name: GOLDWERK - aria2 PS4 library and link test
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/goldwerk-aria2-test.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: goldwerk-aria2-test
+  cancel-in-progress: false
+
+jobs:
+  aria2:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Runner and basic source tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          uname -sm
+          free -h
+          df -h
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends git python3-pil fonts-dejavu-core clang lld cmake ninja-build meson pkg-config bison flex gperf nasm xz-utils ca-certificates curl gnupg zstd
+
+      - name: Prepare exact OrbisWeb sources and ps4-kit
+        shell: bash
+        run: |
+          set -euo pipefail
+          export PATH="/usr/bin:$PATH"
+          bash build.sh prepare
+          bash build.sh kit-source
+          test -f "$HOME/goldwerk-ps4/OrbisWeb/scripts/build-aria2.sh"
+
+      - name: Install LLVM 21
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! apt-cache policy clang-21 | grep -Eq 'Candidate: [0-9]'; then
+            . /etc/os-release
+            sudo install -d -m 0755 /etc/apt/keyrings
+            curl -fsSL https://apt.llvm.org/llvm-snapshot.gpg.key | sudo gpg --dearmor --yes -o /etc/apt/keyrings/goldwerk-llvm.gpg
+            echo "deb [signed-by=/etc/apt/keyrings/goldwerk-llvm.gpg] https://apt.llvm.org/$VERSION_CODENAME/ llvm-toolchain-$VERSION_CODENAME-21 main" | sudo tee /etc/apt/sources.list.d/goldwerk-llvm.list >/dev/null
+            sudo apt-get update -qq
+          fi
+          sudo apt-get install -y --no-install-recommends clang-21 lld-21 llvm-21
+          clang-21 --version
+
+      - name: Fetch OpenOrbis and test sysroot
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash ci/fetch-openorbis.sh
+          SDK="$RUNNER_TEMP/SMW-PS4-SDK-1.tar.xz"
+          curl --retry 3 -fL 'https://github.com/iHaiDeeZ/SMW/releases/download/sdk-1/SMW-PS4-SDK-1.tar.xz' -o "$SDK"
+          echo "15e7927cb01fa877c04ef59beca33907cb7fe3d39b035e3e296661c3a0f2e026  $SDK" | sha256sum -c
+          mkdir -p "$RUNNER_TEMP/goldwerk-sdk" "$HOME/ps4kit-build"
+          tar -xJf "$SDK" -C "$RUNNER_TEMP/goldwerk-sdk"
+          test -f "$RUNNER_TEMP/goldwerk-sdk/smw-ps4-sdk/sysroot/lib/libc++.a"
+          test ! -e "$HOME/ps4kit-build/sysroot"
+          mv "$RUNNER_TEMP/goldwerk-sdk/smw-ps4-sdk/sysroot" "$HOME/ps4kit-build/sysroot"
+          rm -rf "$RUNNER_TEMP/goldwerk-sdk" "$SDK"
+          bash "$HOME/ps4-kit/toolchain/prepare-sysroot.sh"
+          df -h
+
+      - name: Install small native dependency build tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y --no-install-recommends build-essential autoconf automake libtool gettext patch
+
+      - name: Restore the successful PS4 dependency build
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/wisp-build/sysroot
+            ~/wisp-build/media
+            ~/wisp-build/build/deps/*.done
+            ~/wisp-build/build/media/*.done
+            ~/wisp-build/fonts
+          key: goldwerk-dependencies-v1-1.10-llvm21-b29abc91dac0d095817a74d8793b6459cab311f0d7d05022c08de3a4d8084f00
+          fail-on-cache-miss: true
+
+      - name: Configure and cross-build only aria2
+        shell: bash
+        run: |
+          set -euo pipefail
+          export WISP="$HOME/goldwerk-ps4/OrbisWeb"
+          export WB="$HOME/wisp-build" WISP_SYSROOT="$HOME/wisp-build/sysroot"
+          export WISP_JOBS=4
+          test "$(readlink -f "$HOME/wisp")" = "$WISP"
+          test -s "$WISP_SYSROOT/lib/libexpat.a"
+          mkdir -p "$WB/host/bin" "$WB/logs"
+          bash "$WISP/scripts/setup-tree.sh"
+          bash "$WISP/scripts/build-aria2.sh"
+          test -s "$WB/aria2/lib/libaria2.a"
+          test -s "$WB/aria2/include/aria2/aria2.h"
+          test -s "$WB/build/aria2/api-test/aria2-api-test.elf"
+          llvm-readelf-21 -h "$WB/build/aria2/api-test/aria2-api-test.elf"
+          mkdir -p dist-aria2
+          cp -a "$WB/aria2" dist-aria2/library
+          cp "$WB/build/aria2/api-test/aria2-api-test.elf" dist-aria2/
+          cp "$WB/build/aria2/config.h" dist-aria2/
+          ( cd dist-aria2 && find . -type f ! -name SHA256SUMS.txt.tmp -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS.txt.tmp && mv SHA256SUMS.txt.tmp SHA256SUMS.txt )
+          echo "### aria2 cross-build and link succeeded; actual PS4 runtime test still required." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep aria2 library for the next Gaming build
+        uses: actions/upload-artifact@v4
+        with:
+          name: GOLDWERK-aria2-PS4-library-test
+          path: dist-aria2/
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Keep aria2 diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: GOLDWERK-aria2-build-logs
+          path: |
+            ~/wisp-build/logs/aria2.log
+            ~/wisp-build/build/aria2/config.log
+          if-no-files-found: ignore
+          retention-days: 7
