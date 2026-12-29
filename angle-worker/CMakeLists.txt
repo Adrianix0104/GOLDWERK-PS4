@@ -38,7 +38,9 @@ foreach(lib libANGLE.a libGLESv2.a)
     endif()
 endforeach()
 # Link the prefixed EGL_ and GL_ entry points, not Mesa's EGL/GL entry points.
-target_link_libraries(gw_angle_worker PRIVATE --start-group ${ANGLE_LIB_DIR}/libGLESv2.a ${ANGLE_LIB_DIR}/libANGLE.a --end-group)
+# OpenOrbis already wraps the complete link in --start-group/--end-group.
+# A nested group is rejected by ld.lld; the outer group resolves the archives.
+target_link_libraries(gw_angle_worker PRIVATE ${ANGLE_LIB_DIR}/libGLESv2.a ${ANGLE_LIB_DIR}/libANGLE.a)
 target_link_libraries(gw_angle_worker PRIVATE --whole-archive ${WISP_RADV_LIBS} ${WISP_GL_LIBS} --no-whole-archive
     ${PS4_MESA_BUILD}/src/vulkan/util/libvulkan_util.a ${PS4_MESA_BUILD}/src/vulkan/runtime/libvulkan_lite_runtime.a
     ${PS4_SYSROOT}/lib/libz.a -lSceVideoOut -lSceSystemService)
