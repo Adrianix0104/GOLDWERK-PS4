@@ -14,7 +14,7 @@ LD="${LD_PS4:-ld.lld}"
 "$CC" --target=x86_64-pc-freebsd12-elf -fPIC -funwind-tables -O2 -Wall -Wextra \
     -isysroot "$TC" -isystem "$TC/include" -c "$ROOT/decoder/main.c" -o "$BUILD/probe.o"
 "$LD" -m elf_x86_64 -pie --script "$TC/link.x" --eh-frame-hdr -L"$TC/lib" \
-    "$TC/lib/crt1.o" "$BUILD/probe.o" -lc -lkernel -lSceSysmodule -o "$BUILD/probe.elf"
+    "$TC/lib/crt1.o" "$BUILD/probe.o" --start-group -lc -lkernel -lSceSysmodule -lSceLibcInternal --end-group -o "$BUILD/probe.elf"
 FSELF="$TC/bin/linux/create-fself"
 [[ -x "$FSELF" ]] || FSELF="$TC/bin/create-fself"
 "$FSELF" -in="$BUILD/probe.elf" -out="$BUILD/probe.oelf" -eboot="$STAGE/eboot.bin" -paid=0x3800000000000011
