@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+set -euo pipefail
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+export WISP="$HOME/goldwerk-ps4/OrbisWeb" WB="$HOME/wisp-build" WISP_SYSROOT="$HOME/wisp-build/sysroot"
+export WISP_JOBS=4 WISP_WITH_UNRAR=0
+source "$WISP/scripts/env.sh"
+work="$WB/build/goldwerk-gpu-worker"
+cmake -S "$ROOT/gpu-worker" -B "$work" -G Ninja -DCMAKE_TOOLCHAIN_FILE="$WISP/scripts/wisp-toolchain.cmake" -DWISP_NO_POISON=ON -DCMAKE_BUILD_TYPE=Release -DCMAKE_POLICY_VERSION_MINIMUM=3.5
+ninja -C "$work" -j4
+stage="$work/stage"
+mkdir -p "$stage/sce_sys" "$work/pkg" "$ROOT/dist-gpu-worker"
+cp "$work/gw_gpu_worker_eboot/eboot.bin" "$stage/eboot.bin"
+python3 - "$stage/sce_sys/icon0.png" <<'PY'
+from PIL import Image, ImageDraw, ImageFont
+import sys
+im=Image.new('RGB',(512,512),'#150f0a'); d=ImageDraw.Draw(im)
+d.rounded_rectangle((38,38,474,474),radius=60,outline='#8c693b',width=4)
+d.rounded_rectangle((143,89,369,285),radius=18,outline='#e8bd68',width=18)
+for i in range(4):
+    n=160+55*i; d.line((n,63,n,89),fill='#e8bd68',width=8); d.line((n,285,n,311),fill='#e8bd68',width=8)
+    n=113+48*i; d.line((115,n,143,n),fill='#e8bd68',width=8); d.line((369,n,397,n),fill='#e8bd68',width=8)
+font=lambda n:ImageFont.truetype('/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf',n)
+d.text((256,185),'GPU',font=font(52),fill='#e8bd68',anchor='mm')
+d.text((256,364),'GOLDWERK',font=font(48),fill='#f7f0e2',anchor='mm'); d.text((256,419),'WORKER TEST',font=font(27),fill='#e8bd68',anchor='mm'); im.save(sys.argv[1])
+PY
+pkg="$(NO_RIGHT_SPRX=1 bash "$HOME/ps4-kit/scripts/make-pkg.sh" "$stage" GLDW00004 'GOLDWERK GPU Worker Test' 00.10 GOLDWERKGPUWORKER "$work/pkg" | tail -1)"
+test -s "$pkg"
+cp "$pkg" "$ROOT/dist-gpu-worker/GOLDWERK-GPU-Worker-PS4-v00.10.pkg"
+cd "$ROOT/dist-gpu-worker"
+python3 - <<'PY'
+from pathlib import Path
+p=Path('GOLDWERK-GPU-Worker-PS4-v00.10.pkg')
+with p.open('rb') as f: assert f.read(4)==b'\x7fCNT' and p.stat().st_size>=1024
+print('PKG header validated:', p.stat().st_size, 'bytes')
+PY
+cp "$ROOT/gpu-worker/TEST-GPU-WORKER.md" .
+sha256sum GOLDWERK-GPU-Worker-PS4-v00.10.pkg > SHA256SUMS.txt
