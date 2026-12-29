@@ -1,0 +1,98 @@
+name: GOLDWERK - PS4 media diagnostics (no browser build)
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/goldwerk-media-diagnostics.yml'
+      - 'diagnostics/media/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: goldwerk-media-diagnostics
+  cancel-in-progress: false
+
+jobs:
+  sample-pack:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install FFmpeg if needed
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! command -v ffmpeg >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends ffmpeg
+          fi
+          ffmpeg -version | head -n 1
+      - name: Make short synthetic video and technical audio test samples
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$GITHUB_WORKSPACE/GOLDWERK-Media-Test"
+          mkdir -p "$out/hls"
+          cp diagnostics/media/index.html diagnostics/media/TEST.md "$out/"
+          vf='testsrc2=size=640x360:rate=24:duration=6'
+          af='sine=frequency=440:sample_rate=48000:duration=6'
+          ffmpeg -hide_banner -loglevel error -f lavfi -i "$vf" -f lavfi -i "$af" -af volume=0.1 \
+            -c:v libx264 -preset fast -crf 26 -profile:v baseline -level:v 3.0 -pix_fmt yuv420p \
+            -g 24 -keyint_min 24 -sc_threshold 0 -c:a aac -b:a 64k -shortest \
+            -movflags +faststart "$out/sample-h264.mp4"
+          ffmpeg -hide_banner -loglevel error -f lavfi -i "$vf" -f lavfi -i "$af" -af volume=0.1 \
+            -c:v libvpx -deadline realtime -cpu-used 6 -b:v 650k -g 24 -c:a libopus -b:a 48k -shortest "$out/sample-vp8.webm"
+          ffmpeg -hide_banner -loglevel error -f lavfi -i "$vf" -f lavfi -i "$af" -af volume=0.1 \
+            -c:v libvpx-vp9 -deadline realtime -cpu-used 6 -b:v 500k -g 24 -c:a libopus -b:a 48k -shortest "$out/sample-vp9.webm"
+          ffmpeg -hide_banner -loglevel error -i "$out/sample-h264.mp4" -c copy \
+            -movflags +frag_keyframe+empty_moov+default_base_moof "$out/fragmented.mp4"
+          ffmpeg -hide_banner -loglevel error -i "$out/sample-h264.mp4" -c copy -f hls \
+            -hls_time 1 -hls_playlist_type vod -hls_list_size 0 \
+            -hls_segment_filename "$out/hls/part%02d.ts" "$out/hls/test.m3u8"
+          for file in "$out"/sample-* "$out/fragmented.mp4" "$out/hls/test.m3u8"; do
+            ffprobe -v error -show_entries stream=codec_type,codec_name,width,height -of json "$file"
+          done
+      - name: Verify the test page and sample container structure
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, pathlib, re, struct, subprocess
+          p = pathlib.Path('GOLDWERK-Media-Test')
+          page = (p/'index.html').read_text()
+          script = re.search(r'<script>(.*?)</script>', page, re.S).group(1)
+          pathlib.Path('/tmp/goldwerk-media-diagnostics.js').write_text(script)
+          for name, codecs in [('sample-h264.mp4', {'h264','aac'}), ('sample-vp8.webm', {'vp8','opus'}), ('sample-vp9.webm', {'vp9','opus'})]:
+              result=json.loads(subprocess.check_output(['ffprobe','-v','error','-show_entries','stream=codec_name','-of','json',str(p/name)]))
+              assert {s['codec_name'] for s in result['streams']}==codecs, name
+          b=(p/'fragmented.mp4').read_bytes()
+          avcc=b.index(b'avcC')
+          assert b[avcc+5:avcc+8].hex()=='42c01e', 'MSE codec declaration differs'
+          pos=0; types=[]
+          while pos+8<=len(b):
+              size,typ=struct.unpack_from('>I4s',b,pos)
+              if size==1:size=struct.unpack_from('>Q',b,pos+8)[0]
+              if size==0:size=len(b)-pos
+              assert size>=8 and pos+size<=len(b)
+              types.append(typ);pos+=size
+          assert pos==len(b) and types[0]==b'ftyp' and types.count(b'moof')>=3
+          assert types.count(b'moof')==types.count(b'mdat')
+          playlist=(p/'hls/test.m3u8').read_text().splitlines()
+          assert playlist[0]=='#EXTM3U' and '#EXT-X-ENDLIST' in playlist
+          segs=[line for line in playlist if line and not line.startswith('#')]
+          assert len(segs)>=3 and all((p/'hls'/s).is_file() for s in segs)
+          print('Synthetic codecs, fragmented MP4, HLS segment files: OK. Actual PS4 playback remains untested.')
+          PY
+          node --check /tmp/goldwerk-media-diagnostics.js
+          du -sh GOLDWERK-Media-Test
+          ( cd GOLDWERK-Media-Test && find . -type f ! -name SHA256SUMS.txt -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS.txt )
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GOLDWERK-Media-Test
+          path: GOLDWERK-Media-Test/
+          if-no-files-found: error
+          retention-days: 7
