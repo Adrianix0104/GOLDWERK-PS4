@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>GOLDWERK Medien-Test</title>
+<style>
+:root{color-scheme:dark;font:20px/1.5 system-ui,sans-serif;background:#11100e;color:#eee}body{max-width:1100px;margin:auto;padding:28px}h1{color:#e8bd68;margin:0}h2{font-size:1.15em;color:#e8bd68;margin:16px 0 8px}p{margin:8px 0}section{border:1px solid #62543f;border-radius:12px;padding:18px;margin:12px 0;background:#201c17}button{background:#393121;color:#fff;border:1px solid #89734b;border-radius:8px;padding:12px 16px;font:inherit;margin:5px 5px 5px 0}button:focus{outline:3px solid #e8bd68}video{width:min(100%,720px);background:#000;display:block;margin:10px 0}pre,textarea{white-space:pre-wrap;overflow-wrap:anywhere;width:100%;box-sizing:border-box;font:16px/1.5 monospace;background:#151515;color:#f5efdf;padding:12px;border:1px solid #5b5144;border-radius:8px}small{color:#bdb5a8}.ok{color:#a7e2a4}
+</style></head>
+<body><h1>GOLDWERK · Medien-Diagnose</h1><p>PS4 / Gaming 00.30 oder neuer. Nur synthetische Testmuster und ein leiser technischer Ton; keine externen Videodienste.</p>
+<section><h2>Browser-Funktionen</h2><pre id="caps">Wird geprüft…</pre></section>
+<section><h2>Videotests</h2><p>Jeden Test einzeln anklicken. Ein Clip dauert 6 Sekunden. Ton, Bild, Nachladen und Abschluss notieren.</p>
+<button data-test="mp4">H.264 / AAC (360p)</button><button data-test="webm">VP8 / Opus (360p)</button><button data-test="vp9">VP9 / Opus (360p)</button><button data-test="mse">MSE: Video schrittweise puffern</button><button data-test="hls">HLS-Testplaylist</button><button id="stop">Stoppen</button>
+<video id="video" controls playsinline preload="none"></video><pre id="state" role="status">Bereit</pre><small>„MSE vorhanden“ ist nicht automatisch ein erfolgreicher Player-Test. HLS hier ist eine lokale VOD-Testplaylist, kein Nachweis für Live-TV oder DRM-Unterstützung. Unbekannte Browserwerte werden nicht erfunden.</small>
+</section><section><h2>Ergebnis</h2><button id="copy">Bericht kopieren</button><textarea id="report" rows="12" readonly></textarea></section>
+<script>
+'use strict';
+const v=document.getElementById('video'), state=document.getElementById('state'), report=document.getElementById('report');
+const caps=document.getElementById('caps'), started=Date.now();
+let token=0, objectURL=null, current='', entries=[], timer=null, samples=0;
+const mime='video/mp4; codecs="avc1.42C01E, mp4a.40.2"';
+const types=[mime,'video/webm; codecs="vp8, opus"','video/webm; codecs="vp9, opus"','video/mp4; codecs="av01.0.04M.08"','application/vnd.apple.mpegurl','application/dash+xml'];
+const capability=types.map(t=>t+' | HTMLMedia: '+(v.canPlayType(t)||'nicht gemeldet')+' | MSE: '+(window.MediaSource&&typeof MediaSource.isTypeSupported==='function'?String(MediaSource.isTypeSupported(t)):'API fehlt'));
+capability.push('MediaSource: '+typeof window.MediaSource,'WebRTC: '+typeof window.RTCPeerConnection,'WebCodecs: '+typeof window.VideoDecoder,'EME: '+typeof navigator.requestMediaKeySystemAccess,'Secure Context: '+String(window.isSecureContext),'User-Agent: '+navigator.userAgent,'Speicher-Hinweis: '+String(navigator.deviceMemory||'nicht gemeldet'));
+caps.textContent=capability.join('\n');
+function renderReport(){report.value=capability.join('\n')+'\n\n'+entries.join('\n');}
+function log(message){entries.push((Math.round((Date.now()-started)/100)/10)+'s '+(current||'Test')+': '+message);renderReport();}
+function buffered(){const a=[];for(let i=0;i<v.buffered.length;i++)a.push(v.buffered.start(i).toFixed(1)+'–'+v.buffered.end(i).toFixed(1));return a.join(', ')||'leer';}
+function status(){const q=typeof v.getVideoPlaybackQuality==='function'?v.getVideoPlaybackQuality():null;
+return 'Test: '+current+' | Position '+v.currentTime.toFixed(1)+' s / '+(Number.isFinite(v.duration)?v.duration.toFixed(1):'?')+' s\nPuffer: '+buffered()+' s | readyState '+v.readyState+' | networkState '+v.networkState+'\nFrames gesamt / verworfen: '+(q?q.totalVideoFrames+' / '+q.droppedVideoFrames:(typeof v.webkitDecodedFrameCount==='number'?v.webkitDecodedFrameCount+' / '+(v.webkitDroppedFrameCount??'?'):'nicht gemeldet'))+' | Auflösung: '+v.videoWidth+'×'+v.videoHeight;}
+for(const e of ['loadedmetadata','canplay','playing','waiting','stalled','suspend','ended','error'])v.addEventListener(e,()=>{if(!current)return;log(e+(v.error?' Code '+v.error.code+' '+(v.error.message||''):'')+' | '+status().replace(/\n/g,' | '));state.textContent=status();if(e==='ended'||e==='error')clearInterval(timer);});
+function tick(){if(!current)return;state.textContent=status();if(++samples%3===0)log('Probe | '+status().replace(/\n/g,' | '));}
+function reset(){++token;current='';clearInterval(timer);v.pause();v.removeAttribute('src');v.load();if(objectURL){URL.revokeObjectURL(objectURL);objectURL=null;}return token;}
+function play(id){let p=v.play();if(p&&typeof p.catch==='function')p.catch(e=>{if(token===id)log('play Fehler: '+e.message);});}
+function timedEvent(target,name,limit){return new Promise((resolve,reject)=>{let t=setTimeout(()=>{target.removeEventListener(name,done);reject(new Error(name+' Timeout'));},limit);function done(){clearTimeout(t);resolve();}target.addEventListener(name,done,{once:true});});}
+function mediaParts(buf){const d=new DataView(buf), n=buf.byteLength;let pos=0, starts=[];while(pos+8<=n){let size=d.getUint32(pos);const type=String.fromCharCode(...new Uint8Array(buf,pos+4,4));if(size===1){if(pos+16>n)throw Error('Ungültige MP4-Box');size=Number(d.getBigUint64(pos+8));}if(size===0)size=n-pos;if(size<8||pos+size>n)throw Error('Ungültige MP4-Box');if(type==='moof')starts.push(pos);pos+=size;}if(!starts.length)throw Error('Keine MP4-Fragmente');return [buf.slice(0,starts[0]),...starts.map((x,i)=>buf.slice(x,starts[i+1]||n))];}
+async function mse(id){if(!window.MediaSource||!MediaSource.isTypeSupported(mime))throw Error('MSE/H.264+Aac nicht verfügbar');
+const ms=new MediaSource();objectURL=URL.createObjectURL(ms);const opened=timedEvent(ms,'sourceopen',12000);v.src=objectURL;play(id);await opened;if(id!==token)return;
+const response=await fetch('fragmented.mp4',{cache:'no-store'});if(!response.ok)throw Error('HTTP '+response.status);const parts=mediaParts(await response.arrayBuffer());if(id!==token)return;
+const sb=ms.addSourceBuffer(mime);for(let i=0;i<parts.length;i++){if(id!==token)return;const done=timedEvent(sb,'updateend',12000);sb.appendBuffer(parts[i]);await done;log('MSE append '+i+'/'+(parts.length-1)+' | Puffer '+buffered());if(i>0&&i<parts.length-1)await new Promise(r=>setTimeout(r,850));}if(id===token&&ms.readyState==='open')ms.endOfStream();}
+const files={mp4:'sample-h264.mp4',webm:'sample-vp8.webm',vp9:'sample-vp9.webm',hls:'hls/test.m3u8'};
+for(const b of document.querySelectorAll('[data-test]'))b.addEventListener('click',()=>{const id=reset();current=b.dataset.test;samples=0;log('gestartet');timer=setInterval(tick,1000);setTimeout(()=>{if(id===token&&!v.ended){log('30 Sekunden erreicht; Test bitte stoppen oder wiederholen');clearInterval(timer);}},30000);if(current==='mse')mse(id).catch(e=>{if(id===token){log('MSE Fehler: '+e.message);clearInterval(timer);}});else{v.src=files[current];play(id);}});
+document.getElementById('stop').addEventListener('click',()=>{if(current)log('manuell gestoppt');reset();state.textContent='Gestoppt';});
+document.getElementById('copy').addEventListener('click',async()=>{try{if(navigator.clipboard){await navigator.clipboard.writeText(report.value);return;}}catch(e){}report.focus();report.select();try{document.execCommand('copy');}catch(e){}});
+renderReport();
+</script></body></html>
