@@ -1,0 +1,53 @@
+name: GOLDWERK - Native Decoder Probe PKG
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/goldwerk-decoder-probe.yml"
+      - "decoder/**"
+permissions:
+  contents: read
+concurrency:
+  group: goldwerk-decoder-probe
+  cancel-in-progress: false
+jobs:
+  decoder:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test discovery logic with mocked module API
+        shell: bash
+        run: |
+          set -euo pipefail
+          cc -std=c11 -O2 -Wall -Wextra -Werror decoder/test-probe.c -o "$RUNNER_TEMP/decoder-test"
+          "$RUNNER_TEMP/decoder-test"
+          bash -n decoder/build.sh
+      - name: Install small C toolchain and packaging tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends clang lld python3-pil fonts-dejavu-core git curl ca-certificates xz-utils zstd
+          bash ci/fetch-openorbis.sh
+          git init -q "$RUNNER_TEMP/ps4-kit"
+          git -C "$RUNNER_TEMP/ps4-kit" fetch --depth 1 https://github.com/iHaiDeeZ/ps4-kit.git a4f7bfb54a08f6a217cc7129800b60078052e3ad
+          git -C "$RUNNER_TEMP/ps4-kit" checkout --detach FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/ps4-kit" rev-parse HEAD)" = a4f7bfb54a08f6a217cc7129800b60078052e3ad
+      - name: Cross-compile and package standalone probe
+        shell: bash
+        run: |
+          set -euo pipefail
+          export PS4_KIT="$RUNNER_TEMP/ps4-kit" OPENORBIS=/opt/pacbrew/ps4/openorbis
+          bash decoder/build.sh
+          cat dist-decoder/SHA256SUMS.txt >> "$GITHUB_STEP_SUMMARY"
+          echo "Standalone symbol discovery only; physical PS4 testing required." >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GOLDWERK-PS4-Decoder-Probe-v0.1.0
+          path: dist-decoder/
+          if-no-files-found: error
+          retention-days: 7
