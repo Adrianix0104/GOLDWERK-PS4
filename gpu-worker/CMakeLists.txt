@@ -12,7 +12,9 @@ file(WRITE ${PS4_LINK_SCRIPT} "${link_script}")
 add_executable(gw_gpu_worker main.cpp)
 target_compile_features(gw_gpu_worker PRIVATE cxx_std_17)
 target_compile_options(gw_gpu_worker PRIVATE -O2)
-target_link_options(gw_gpu_worker PRIVATE --gc-sections)
+# ps4-kit wraps DNS even for this offline probe. Force the real libc definition
+# into the static link so create-fself cannot mistake it for a kernel import.
+target_link_options(gw_gpu_worker PRIVATE --gc-sections --undefined=getaddrinfo)
 # Use the exact archives already validated by gaming/build-mesa.sh, without WebKit.
 set(WISP_GL_LIBS src/egl/libEGL.a src/gallium/targets/dri/libgallium-26.0.8.a src/gallium/drivers/zink/libzink.a
     src/gallium/auxiliary/libgallium.a src/gallium/auxiliary/pipe-loader/libpipe_loader_static.a
